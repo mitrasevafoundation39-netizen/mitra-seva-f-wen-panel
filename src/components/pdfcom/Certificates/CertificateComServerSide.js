@@ -58,7 +58,7 @@ const styles = StyleSheet.create({
   // 40 % × 419 ≈ 168 pt  →  headerSpacer pushes content below the header.
   // Fine-tune this single value if the content drifts up or down.
   headerSpacer: {
-    height: 140,
+    height: 130,
   },
 
   // ── Top info row (Member No | Scheme banner | Date) ──────────────────────
@@ -189,7 +189,7 @@ const styles = StyleSheet.create({
     borderStyle: 'dashed',
     paddingHorizontal: 6,
     paddingVertical: 4,
-    width: '88%',
+    width: '100%',
   },
   noteText: {
     fontSize: 10,
