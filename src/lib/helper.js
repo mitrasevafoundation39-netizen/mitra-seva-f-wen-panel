@@ -158,6 +158,43 @@ export const checkAadhaarExists = async (memberCollectionPath, aadhaarNo) => {
   }
 };
 
+/**
+ * Check if an Application Number is already used by another member in the program
+ * @param {string} memberCollectionPath - Path to members collection
+ * @param {string} applicationNumber - Application number to check
+ * @param {string|null} excludeMemberId - Member id to ignore (used while editing)
+ * @returns {Promise<boolean>} true if a duplicate exists
+ */
+export const checkApplicationNumberExists = async (
+  memberCollectionPath,
+  applicationNumber,
+  excludeMemberId = null
+) => {
+  try {
+    const appNo = (applicationNumber || '').toString().trim();
+    if (!appNo) return false;
+
+    const membersRef = collection(db, memberCollectionPath);
+    const q = query(membersRef, where('applicationNumber', '==', appNo));
+
+    const querySnapshot = await getDocs(q);
+
+    if (querySnapshot.empty) return false;
+
+    // Ignore deleted members and (while editing) the member itself
+    const duplicate = querySnapshot.docs.find((d) => {
+      if (excludeMemberId && d.id === excludeMemberId) return false;
+      const data = d.data() || {};
+      return data.delete_flag !== true;
+    });
+
+    return !!duplicate;
+  } catch (error) {
+    console.error('Error checking Application Number existence:', error);
+    throw error;
+  }
+};
+
 // Alternative version with more details (optional)
 /**
  * Check Aadhaar and get member details if exists

@@ -26,6 +26,7 @@ import { uploadFile } from '@/lib/services/storageService';
 import { useAuth } from '@/lib/AuthProvider';
 import { deleteObject, ref } from 'firebase/storage';
 import { districtsByState, gender, states } from '@/lib/staticData';
+import { checkApplicationNumberExists } from '@/lib/helper';
 
 const { Option } = Select;
 const { TextArea } = Input;
@@ -66,6 +67,8 @@ const EditMember = ({ memberData, programId, onSuccess, setOpen, open }) => {
   const [extraFields, setExtraFields] = useState([]);
 
   const [districts, setDistricts] = useState([]);
+  const [isApplicationNoChecking, setIsApplicationNoChecking] = useState(false);
+  const [applicationNoError, setApplicationNoError] = useState(null);
 
   const getDecimalAge = (birthDate, joinDate) => {
     return dayjs(joinDate).diff(dayjs(birthDate), 'year', true);
@@ -268,6 +271,7 @@ useEffect(() => {
       formValues.customJoinFeesAmount = memberData?.joinFees || 0;
     }
 
+    setApplicationNoError(null);
     form.setFieldsValue(formValues);
   }
   }, [open, memberData, programList, form]);
@@ -400,10 +404,82 @@ const handleDateOfBirthChange = (date) => {
     }
   };
 
+  // Application Number duplicate check (on blur)
+  const handleApplicationNumberBlur = async (e) => {
+    const applicationNumber = (e.target.value || '').trim();
+
+    if (!applicationNumber) {
+      setApplicationNoError(null);
+      form.setFields([{ name: 'applicationNumber', errors: [] }]);
+      return;
+    }
+
+    setIsApplicationNoChecking(true);
+    setApplicationNoError(null);
+
+    try {
+      const memberCollectionPath = `/users/${user.uid}/programs/${programId}/members`;
+      const isExists = await checkApplicationNumberExists(
+        memberCollectionPath,
+        applicationNumber,
+        memberData?.id
+      );
+
+      if (isExists) {
+        const errorMessage = `आवेदन संख्या ${applicationNumber} पहले से ही इस कार्यक्रम में दर्ज है।`;
+        setApplicationNoError(errorMessage);
+        form.setFields([{ name: 'applicationNumber', errors: [errorMessage] }]);
+      } else {
+        setApplicationNoError(null);
+        form.setFields([{ name: 'applicationNumber', errors: [] }]);
+      }
+    } catch (error) {
+      console.error('Error checking Application Number existence:', error);
+      setApplicationNoError('आवेदन संख्या सत्यापन में त्रुटि हुई।');
+      message.error('आवेदन संख्या सत्यापन में विफल।');
+    } finally {
+      setIsApplicationNoChecking(false);
+    }
+  };
+
   // Form submission
   const onFinish = async (values) => {
     setLoading(true);
-console.log(values,'values')
+
+    // Application Number duplicate validation
+    const applicationNumber = (values.applicationNumber || '').trim();
+
+    if (applicationNumber) {
+      try {
+        setIsApplicationNoChecking(true);
+        const memberCollectionPath = `/users/${user.uid}/programs/${programId}/members`;
+
+        const isApplicationNoExists = await checkApplicationNumberExists(
+          memberCollectionPath,
+          applicationNumber,
+          memberData?.id
+        );
+
+        if (isApplicationNoExists) {
+          const errorMessage = `आवेदन संख्या ${applicationNumber} पहले से ही इस कार्यक्रम में दर्ज है।`;
+          setApplicationNoError(errorMessage);
+          form.setFields([{ name: 'applicationNumber', errors: [errorMessage] }]);
+          message.error(errorMessage);
+          setIsApplicationNoChecking(false);
+          setLoading(false);
+          return;
+        }
+      } catch (error) {
+        console.error('Error checking Application Number existence:', error);
+        message.error('आवेदन संख्या सत्यापन में विफल। कृपया पुनः प्रयास करें।');
+        setIsApplicationNoChecking(false);
+        setLoading(false);
+        return;
+      } finally {
+        setIsApplicationNoChecking(false);
+      }
+    }
+
     try {
       const updatedData = { ...memberData };
 
@@ -502,7 +578,7 @@ console.log(values,'values')
         phone: values.phone,
         phoneAlt: values.phoneAlt || '',
         aadhaarNo: values.aadhaarNo,
-        applicationNumber: values.applicationNumber || "",
+        applicationNumber: applicationNumber,
         bobDate: values.bobDate.format('DD-MM-YYYY'),
         currentAddress: values.currentAddress,
         village: values.village,
@@ -673,8 +749,17 @@ console.log(values,'values')
 
             <Row gutter={16}>
               <Col span={8}>
-                <Form.Item name="applicationNumber" label="Application Number">
-                  <Input placeholder="Optional" />
+                <Form.Item
+                  name="applicationNumber"
+                  label="Application Number"
+                  validateStatus={applicationNoError ? 'error' : undefined}
+                  help={applicationNoError || undefined}
+                >
+                  <Input
+                    placeholder="Optional"
+                    onBlur={handleApplicationNumberBlur}
+                    suffix={isApplicationNoChecking ? <LoadingOutlined /> : null}
+                  />
                 </Form.Item>
               </Col>
               <Col span={8}>

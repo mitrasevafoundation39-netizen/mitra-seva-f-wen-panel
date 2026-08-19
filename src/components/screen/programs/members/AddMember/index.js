@@ -24,7 +24,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { createData, getData } from '@/lib/services/firebaseService';
 import { uploadFile } from '@/lib/services/storageService';
 import { useAuth } from '@/lib/AuthProvider';
-import { checkAadhaarExists, createMemberInTransaction, generateUnique4Digit, sendFirebaseNotification } from '@/lib/helper';
+import { checkAadhaarExists, checkApplicationNumberExists, createMemberInTransaction, generateUnique4Digit, sendFirebaseNotification } from '@/lib/helper';
 import { districtsByState, gender, states } from '@/lib/staticData';
 import { setgetMemberDataChange } from '@/redux/slices/commonSlice';
 import { createMemberAccount, generateMemberPassword } from '@/lib/commonFun';
@@ -61,6 +61,8 @@ const AddMember = () => {
   const [guardianDocumentBack, setGuardianDocumentBack] = useState([]);
   const [isAadhaarChecking, setIsAadhaarChecking] = useState(false);
   const [aadhaarError, setAadhaarError] = useState(null);
+  const [isApplicationNoChecking, setIsApplicationNoChecking] = useState(false);
+  const [applicationNoError, setApplicationNoError] = useState(null);
   // Extra Dynamic Fields State
   const [extraFields, setExtraFields] = useState([]);
   const [joinFeesPaymentType, setJoinFeesPaymentType] = useState(null);
@@ -106,6 +108,9 @@ const AddMember = () => {
       setStoredJoinDate(dayjs());
       setJoinFeesPaymentType(null);
       setCustomJoinFeesAmount(1100);
+      setAadhaarError(null);
+      setApplicationNoError(null);
+      setIsApplicationNoChecking(false);
       // Set default join date to today
       form.setFieldsValue({
         dateJoin: dayjs()
@@ -344,6 +349,46 @@ const AddMember = () => {
     }
   };
 
+  // Application Number duplicate check (on blur)
+  const handleApplicationNumberBlur = async (e) => {
+    const applicationNumber = (e.target.value || '').trim();
+
+    if (!applicationNumber) {
+      setApplicationNoError(null);
+      form.setFields([{ name: 'applicationNumber', errors: [] }]);
+      return;
+    }
+
+    const programId = form.getFieldValue('program');
+    if (!programId) {
+      message.warning('कृपया पहले कार्यक्रम का चयन करें।');
+      return;
+    }
+
+    setIsApplicationNoChecking(true);
+    setApplicationNoError(null);
+
+    try {
+      const memberCollectionPath = `/users/${user.uid}/programs/${programId}/members`;
+      const isExists = await checkApplicationNumberExists(memberCollectionPath, applicationNumber);
+
+      if (isExists) {
+        const errorMessage = `आवेदन संख्या ${applicationNumber} पहले से ही इस कार्यक्रम में दर्ज है।`;
+        setApplicationNoError(errorMessage);
+        form.setFields([{ name: 'applicationNumber', errors: [errorMessage] }]);
+      } else {
+        setApplicationNoError(null);
+        form.setFields([{ name: 'applicationNumber', errors: [] }]);
+      }
+    } catch (error) {
+      console.error('Error checking Application Number existence:', error);
+      setApplicationNoError('आवेदन संख्या सत्यापन में त्रुटि हुई।');
+      message.error('आवेदन संख्या सत्यापन में विफल।');
+    } finally {
+      setIsApplicationNoChecking(false);
+    }
+  };
+
   // Calculate age
   const getDecimalAge = (birthDate, joinDate) => {
     return dayjs(joinDate)
@@ -488,6 +533,39 @@ const AddMember = () => {
       }
     }
 
+    // Application Number duplicate validation
+    const applicationNumber = (values.applicationNumber || '').trim();
+
+    if (applicationNumber && programId) {
+      try {
+        setIsApplicationNoChecking(true);
+        const memberCollectionPath = `/users/${user.uid}/programs/${programId}/members`;
+
+        const isApplicationNoExists = await checkApplicationNumberExists(
+          memberCollectionPath,
+          applicationNumber
+        );
+
+        if (isApplicationNoExists) {
+          const errorMessage = `आवेदन संख्या ${applicationNumber} पहले से ही इस कार्यक्रम में दर्ज है।`;
+          setApplicationNoError(errorMessage);
+          form.setFields([{ name: 'applicationNumber', errors: [errorMessage] }]);
+          message.error(errorMessage);
+          setIsApplicationNoChecking(false);
+          setLoading(false);
+          return;
+        }
+      } catch (error) {
+        console.error('Error checking Application Number existence:', error);
+        message.error('आवेदन संख्या सत्यापन में विफल। कृपया पुनः प्रयास करें।');
+        setIsApplicationNoChecking(false);
+        setLoading(false);
+        return;
+      } finally {
+        setIsApplicationNoChecking(false);
+      }
+    }
+
     // If copying from existing member, use existing files
     let fileUrls = {};
     
@@ -586,7 +664,7 @@ const AddMember = () => {
         phone: values.phone,
         phoneAlt: values.phoneAlt || '',
         aadhaarNo: values.aadhaarNo,
-        applicationNumber: values.applicationNumber || "",
+        applicationNumber: applicationNumber,
         bobDate: values.bobDate.format('DD-MM-YYYY'),
         currentAddress: values.currentAddress,
         village: values.village,
@@ -878,8 +956,17 @@ joinFeesRemainingAmount: values?.joinFeesPaymentType === 'custom' && values?.cus
 
                 <Row gutter={16}>
                   <Col span={8}>
-                    <Form.Item name="applicationNumber" label="Application Number">
-                      <Input placeholder="Optional" />
+                    <Form.Item
+                      name="applicationNumber"
+                      label="Application Number"
+                      validateStatus={applicationNoError ? 'error' : undefined}
+                      help={applicationNoError || undefined}
+                    >
+                      <Input
+                        placeholder="Optional"
+                        onBlur={handleApplicationNumberBlur}
+                        suffix={isApplicationNoChecking ? <LoadingOutlined /> : null}
+                      />
                     </Form.Item>
                   </Col>
                   <Col span={8}>

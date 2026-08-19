@@ -9,7 +9,7 @@ export const TrsutData={
     address:"पता: ग्रीन चिल्ली के पास नयापुरा, बालोतरा - 344022 (राज.)",
     contact:"कार्यालय नं.+91 9571606199",
     contactPerson:"अजय सोलंकी",
-    trustPresident:"भरत राजपुरोहित,राकेश प्रजापत",
+    trustPresident:"भरत राजपुरोहित,अजय सोलंकी",
     frameImg:certificateImg,
     email:"",
     website:"",
