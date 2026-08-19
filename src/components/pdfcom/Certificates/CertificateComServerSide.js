@@ -58,7 +58,7 @@ const styles = StyleSheet.create({
   // 40 % × 419 ≈ 168 pt  →  headerSpacer pushes content below the header.
   // Fine-tune this single value if the content drifts up or down.
   headerSpacer: {
-    height: 130,
+    height: 135,
   },
 
   // ── Top info row (Member No | Scheme banner | Date) ──────────────────────
@@ -121,7 +121,7 @@ const styles = StyleSheet.create({
   mainContent: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    marginTop: 4,
+    marginTop: 2,
   },
   fieldsSection: {
     flex: 1,
@@ -129,7 +129,7 @@ const styles = StyleSheet.create({
   },
   fieldRow: {
     flexDirection: 'row',
-    marginBottom: 5,
+    marginBottom: 4,
   },
   fieldGroup: {
     flex: 1,
@@ -156,8 +156,8 @@ const styles = StyleSheet.create({
 
   // Member photo
   photoBox: {
-    width: 72,
-    height: 90,
+    width: 110,
+    height: 120,
     border: '1.5px solid #555',
     overflow: 'hidden',
     backgroundColor: '#eeeeee',
@@ -378,7 +378,8 @@ const Certificate = ({ data, selectedProgram }) => {
 
             {/* Row 7 */}
             <View style={styles.fieldRow}>
-              <Field label="Agent" value={data?.addedByName || '—'} labelWidth={76} />
+              {/* <Field label="Agent" value={data?.addedByName || '—'} labelWidth={76} /> */}
+                  <Field label="सहयोग राशि" value={data?.payAmount+"/-" || '—'} labelWidth={76} />
               <Field label="जिला & राज्य" value={districtState} labelWidth={58} />
             </View>
 
@@ -391,7 +392,15 @@ const Certificate = ({ data, selectedProgram }) => {
               : <Text style={styles.noPhotoText}>{'सदस्य\nफोटो'}</Text>
             }
           </View>
-
+         <View style={{position:'absolute',width:'100%',textAlign:'right',bottom:-80,right:0,marginRight:20,marginBottom:10}}>
+          <Text style={{
+            fontSize:11,
+            color:'#8B0000',
+            fontWeight:'600',
+            width:'100%',
+            textTransform:'capitalize'
+          }} >{data?.addedByName +" " || '—'}</Text>
+         </View>
         </View>
 
         {/* Divider */}
