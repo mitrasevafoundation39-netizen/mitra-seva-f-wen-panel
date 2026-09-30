@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Contact from '@/components/screen/settings/Contact';
 import Organization from '@/components/screen/settings/organization';
 import TeamMembers from '@/components/screen/settings/TeamMembers';
@@ -8,6 +9,7 @@ import Sessions from '@/components/screen/settings/Sessions';
 import PasswordChange from '@/components/screen/settings/PasswordChange';
 import RulePolicy from '@/components/screen/settings/rulePolicy';
 import DataMigration from '@/components/screen/settings/DataMigration';
+import ExcelImport from '@/components/screen/settings/ExcelImport';
 import {
   BsBank2,
   BsShieldLock,
@@ -60,6 +62,12 @@ const menuItems = [
     label: 'Rules & Policies',
     description: "View and manage your organization's rules and policies",
   },
+  {
+    key: 'data-upload',
+    icon: <BsCloudUpload size={18} />,
+    label: 'Data Import',
+    description: 'Import members from Excel/CSV (program-wise)',
+  },
   // {
   //   key: 'data-migration',
   //   icon: <BsCloudUpload size={18} />,
@@ -67,6 +75,17 @@ const menuItems = [
   //   description: 'Migrate JSON data (Vivah/Mamera/Suraksha) to program',
   // },
 ];
+
+// ?tab=data-upload जैसे link से सीधे वही tab खुले (sidebar के shortcut के लिए)
+const TabFromQuery = ({ onTab }) => {
+  const params = useSearchParams();
+  const tab = params?.get('tab');
+  useEffect(() => {
+    if (tab) onTab(tab);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
+  return null;
+};
 
 const SettingsPage = () => {
   const [activeTab, setActiveTab] = useState('organization');
@@ -136,6 +155,8 @@ const SettingsPage = () => {
         return <RulePolicy />;
       case 'data-migration':
         return <DataMigration />;
+      case 'data-upload':
+        return <ExcelImport />;
       case 'teams':
         return <TeamMembers />;
       case 'security':
@@ -287,6 +308,10 @@ const SettingsPage = () => {
   );
 
   return (
+    <>
+      <Suspense fallback={null}>
+        <TabFromQuery onTab={handleTabClick} />
+      </Suspense>
     <div className="flex h-full bg-gray-50 relative">
 
       {/* Mobile overlay */}
@@ -347,12 +372,13 @@ const SettingsPage = () => {
 
         {/* Page content */}
         <div className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8">
-          <div className="max-w-3xl w-full mx-auto">
+          <div className={`${activeTab === 'data-upload' ? 'max-w-none' : 'max-w-3xl'} w-full mx-auto`}>
             {renderContent()}
           </div>
         </div>
       </main>
     </div>
+    </>
   );
 };
 

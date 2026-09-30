@@ -23,6 +23,8 @@ const storage = getStorage(app);
 
 // Initialize Firestore with persistence and cache settings
 const db = initializeFirestore(app, {
+    // खाली (undefined) field होने पर save fail न हो — जैसे वैकल्पिक गाँव/जाति
+    ignoreUndefinedProperties: true,
     localCache: persistentLocalCache({
         tabManager: persistentMultipleTabManager(),
         cacheSizeBytes: 100 * 1024 * 1024 // 100MB cache

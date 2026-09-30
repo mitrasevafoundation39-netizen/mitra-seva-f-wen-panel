@@ -8,7 +8,8 @@ import {
     onSnapshot,
     query,
     orderBy,
-    where
+    where,
+    limit
 } from "firebase/firestore";
 import { db } from "../firebase";
 
@@ -43,7 +44,6 @@ export async function getData(
 
     // Final query
     const snapshot = await getDocs(q);
-console.log(snapshot.docs.length,"size")
     return snapshot.docs.map((doc) => ({
         id: doc.id,
         ...doc.data(),

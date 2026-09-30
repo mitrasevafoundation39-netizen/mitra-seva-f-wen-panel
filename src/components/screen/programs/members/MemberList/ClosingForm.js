@@ -58,6 +58,9 @@ import { ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage
 import { v4 as uuidv4 } from 'uuid';
 import { db, storage } from '@/lib/firebase';
 import { updateCounts } from '@/lib/helper';
+import { closeMember, updateClosing } from '@/lib/services/closingApi';
+import MemberInstallments from '../MemberInstallments';
+import { getErrorMessage } from '@/lib/errorMessage';
 
 const { Text, Paragraph } = Typography;
 const { Option } = Select;
@@ -397,11 +400,58 @@ const ClosingForm = ({ open, onClose, memberData, user, selectedProgram, onSucce
         }
       }
       
-      // Create payment entries only for new closing
+      /* ── payment entries (मित्रा हिंदू / GSMSSJ वाला closing system) ─────────
+         पहले यह काम Cloud Function (onMemberMarriageUpdate) करता था।
+         अब /api/closing/create करता है — टुकड़ों में, प्रगति दिखाते हुए।
+         entry की id हमेशा closingId_payerId होती है और पहले से बनी (जमा)
+         entry कभी दोबारा 'pending' नहीं होती — duplicate payment नहीं बनता।
+
+         Edit में तारीख़/ग्रुप बदलता है, इसलिए /api/closing/update —
+         नई entries जोड़ता है, पुरानी सुधारता है, अपात्र हटाता है, और
+         जिनका भुगतान हो चुका है उन्हें कभी नहीं हटाता। */
       if (!isEditMode) {
         await updateCounts(user.uid, selectedProgram?.id, memberData.agentId, Number(-1));
         setCreatingPayments(true);
-        // await createPaymentPendingEntries(memberData.id, selectedProgram?.id, user.uid);
+        setTotalMembers(0);
+        setProcessedMembers(0);
+
+        const r = await closeMember(
+          {
+            programId: selectedProgram?.id,
+            memberId: memberData.id,
+            closingDate: marriageDate.format('DD-MM-YYYY'),
+            closingGroupId: selectedGroupId || null,
+            closingGroupName:
+              closingGroups.find((g) => g.id === selectedGroupId)?.name || null,
+            notes: values.notes || '',
+            invitationCardURL,
+          },
+          ({ created, scanned }) => {
+            setProcessedMembers(created);
+            setTotalMembers(scanned);
+            setPaymentProgress(scanned ? Math.round((created / scanned) * 100) : 0);
+          }
+        );
+        message.success(`${r.created} सदस्यों की किस्त entry बनी`);
+      } else {
+        setCreatingPayments(true);
+        const r = await updateClosing(
+          {
+            programId: selectedProgram?.id,
+            memberId: memberData.id,
+            closingDate: marriageDate.format('DD-MM-YYYY'),
+            closingGroupId: selectedGroupId || null,
+            closingGroupName:
+              closingGroups.find((g) => g.id === selectedGroupId)?.name || null,
+          },
+          ({ updated, added }) => {
+            setProcessedMembers(updated + added);
+          }
+        );
+        message.success(
+          `entries दुरुस्त हुईं — ${r.updated} सुधरीं, ${r.added} नई, ${r.removed} हटीं` +
+          (r.keptPaid ? `, ${r.keptPaid} जमा थीं इसलिए रखी गईं` : '')
+        );
       }
       
       if (groupChanged) {
@@ -421,7 +471,7 @@ const ClosingForm = ({ open, onClose, memberData, user, selectedProgram, onSucce
       onClose();
     } catch (error) {
       console.error('Error:', error);
-      message.error('Failed: ' + error.message);
+      message.error('Closing में त्रुटि: ' + (error?.message || getErrorMessage(error)));
     } finally {
       setLoading(false);
       setCreatingPayments(false);
@@ -662,9 +712,30 @@ const ClosingForm = ({ open, onClose, memberData, user, selectedProgram, onSucce
                   <Text type="secondary" style={{ fontSize: '12px' }}>
                     Reg: {memberData?.registrationNumber} | {memberData?.fatherName}
                   </Text>
+                  <div style={{ fontSize: '12px', color: '#555', marginTop: 4, display: 'flex', flexWrap: 'wrap', gap: '4px 12px' }}>
+                    <span>📞 {memberData?.phone || '-'}</span>
+                    <span>🏘️ {memberData?.village || '-'}</span>
+                    <span>📅 जुड़ाव: {memberData?.dateJoin || '-'}</span>
+                    <span>💰 किस्त: ₹{memberData?.payAmount || 0}</span>
+                    {memberData?.addedByName && <span>👤 {memberData.addedByName}</span>}
+                    {isEditMode && <span>🧾 बनी entries: {existingPaymentCount}</span>}
+                  </div>
                 </div>
               </div>
             </div>
+
+            {/* इस सदस्य की अपनी किस्तों की जानकारी — closing से पहले देखने के लिए */}
+            {open && memberData?.id && (
+              <div style={{ marginBottom: '16px', border: '1px solid #f0f0f0', borderRadius: 8, padding: 10 }}>
+                <MemberInstallments
+                  uid={user?.uid}
+                  programId={memberData?.programId || selectedProgram?.id}
+                  member={memberData}
+                  enabled={open}
+                  compact
+                />
+              </div>
+            )}
 
             {/* Payment Progress */}
             {creatingPayments && (

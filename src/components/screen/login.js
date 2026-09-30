@@ -7,7 +7,8 @@ import { getDeviceInfo } from '@/lib/commonFun';
 import { doc, setDoc } from 'firebase/firestore';
 import Image from 'next/image';
 import { TrsutData } from '@/lib/constentData';
-import logo from '@/app/api/helperfile/Images/logo';
+// 1.4 MB base64 की जगह static file — login page तेज़ खुलता है
+const logo = '/trust/logo.png';
 
 const OTP_TIMEOUT = 60;
 const OTP_VALIDITY_DAYS = 7;

@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import CertificateServerSide from "@/components/pdfcom/Certificates/CertificateComServerSide";
 import { renderToBuffer } from "@react-pdf/renderer";
+// Server पर images base64 में ही चाहिए (URL relative होता है)
+import certificateImg from "@/app/api/helperfile/Images/CertificateImg";
+import logoImg from "@/app/api/helperfile/Images/logo";
 
 export const runtime = "nodejs";
 
@@ -26,6 +29,7 @@ export async function POST(req) {
       <CertificateServerSide
         data={memberData}
         selectedProgram={selectedProgram}
+        images={{ frameImg: certificateImg, logo: logoImg }}
       />
     );
 

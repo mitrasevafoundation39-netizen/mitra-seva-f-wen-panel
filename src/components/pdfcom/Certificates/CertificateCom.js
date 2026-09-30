@@ -11,8 +11,6 @@ import {
 } from '@react-pdf/renderer';
 import NotoSansDevanagari from '@/app/api/helperfile/static/font/NotoSansDevanagari';
 import NotoSansDevanagariBold from '@/app/api/helperfile/static/font/NotoSansDevanagariBold';
-import logo from '@/app/api/helperfile/Images/logo';
-import krinshnaImage from '@/app/api/helperfile/Images/KrinshnaImage';
 import { TrsutData } from '@/lib/constentData';
 
 

@@ -63,6 +63,14 @@ const AddPaymentModal = () => {
         setCurrentStep(0);
     }
 
+    // Dashboard के Quick Actions से खोलने के लिए
+    useEffect(() => {
+      const open = () => showDrawer();
+      window.addEventListener('mssf:open-add-payment', open);
+      return () => window.removeEventListener('mssf:open-add-payment', open);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }); // हर render पर नया handler — ताकि ताज़ा state (user, program) मिले
+
     // Check if UTR/Transaction reference already exists
     const checkDuplicateReference = async (reference, programId) => {
         if (!reference || !programId || !user) return false;
@@ -1143,7 +1151,7 @@ const AddPaymentModal = () => {
                 onClick={showDrawer} 
                 icon={<DollarOutlined />}
                 size="middle"
-                className="bg-gradient-to-r from-green-500 to-blue-500 border-0 shadow-lg hover:shadow-xl transition-all"
+                className="tb-action-btn tb-action-blue"
             >
                 ADD PAYMENT
             </Button>

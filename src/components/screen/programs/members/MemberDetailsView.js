@@ -11,6 +11,10 @@ import { useAuth } from '@/lib/AuthProvider';
 import { setgetMemberDataChange } from '@/redux/slices/commonSlice';
 import { getData } from '@/lib/services/firebaseService';
 import dayjs from "dayjs";
+import { Alert } from 'antd';
+import MemberInstallments from './MemberInstallments';
+import { syncMemberIntoClosings } from '@/lib/services/closingApi';
+import { getErrorMessage, withTimeout } from '@/lib/errorMessage';
 
 const { Title, Text } = Typography;
 const { TabPane } = Tabs;
@@ -25,32 +29,46 @@ function MemberDetailsView({isModalVisible, handleCloseModal, showDeleteConfirm,
   const dispatch = useDispatch();
   const selectedProgram = useSelector((state) => state.data.selectedProgram);
   const { message } = App.useApp();
+  const [transactionsError, setTransactionsError] = useState(null);
+
+  // सदस्य का अपना program — agent/request screen से खोलने पर selectedProgram अलग हो सकता है
+  const programId = selectedMember?.programId || selectedProgram?.id;
 
   // Fetch member transactions when modal opens
   useEffect(() => {
-    if (isModalVisible && selectedMember?.id && selectedProgram?.id && user?.uid) {
+    if (isModalVisible && selectedMember?.id && programId && user?.uid) {
       fetchMemberTransactions();
     }
-  }, [isModalVisible, selectedMember, selectedProgram, user]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isModalVisible, selectedMember?.id, programId, user?.uid]);
 
   const fetchMemberTransactions = async () => {
-    if (!user?.uid || !selectedProgram?.id || !selectedMember?.id) return;
+    if (!user?.uid || !programId || !selectedMember?.id) return;
 
     setLoadingTransactions(true);
+    setTransactionsError(null);
     try {
-      const data = await getData(
-        `/users/${user.uid}/programs/${selectedProgram.id}/transactions`,
+      // orderBy हटाया — उसके लिए composite index चाहिए था और index न होने पर
+      // "Detail Fetch" fail होता था। अब sorting browser में होती है।
+      const data = await withTimeout(getData(
+        `/users/${user.uid}/programs/${programId}/transactions`,
         [
           { field: 'payerId', operator: '==', value: selectedMember.id },
           { field: 'active_flag', operator: '==', value: true },
           { field: 'delete_flag', operator: '==', value: false }
-        ],
-        { field: 'createdAt', direction: 'desc' }
-      );
+        ]
+      ));
+      const ts = (t) => {
+        const v = t.createdAt;
+        if (v?.toDate) return v.toDate().getTime();
+        const d = new Date(v || t.paymentDate || 0).getTime();
+        return isNaN(d) ? 0 : d;
+      };
+      data.sort((a, b) => ts(b) - ts(a));
       setMemberTransactions(data);
     } catch (error) {
       console.error('Error fetching member transactions:', error);
-      message.error('Failed to load transaction history');
+      setTransactionsError(getErrorMessage(error, 'लेन-देन का इतिहास लोड नहीं हो सका।'));
     } finally {
       setLoadingTransactions(false);
     }
@@ -197,13 +215,22 @@ function MemberDetailsView({isModalVisible, handleCloseModal, showDeleteConfirm,
   const blockMember = async () => {
     setIsBlocking(true);
     try {
-      await toggleMemberBlockStatus(user.uid, selectedProgram.id, selectedMember.id, selectedMember?.agentId, message);
+      const res = await toggleMemberBlockStatus(user.uid, programId, selectedMember.id, selectedMember?.agentId, message);
+      // Unblock होने पर सदस्य फिर 'accepted' — खुली closings में उसकी किस्त entry बनाएँ
+      if (res?.status === 'accepted') {
+        try {
+          await syncMemberIntoClosings(programId, selectedMember.id);
+        } catch (syncErr) {
+          console.error('closing sync failed', syncErr);
+        }
+      }
       setIsBlocking(false);
       dispatch(setgetMemberDataChange(true));
       handleCloseModal();
     } catch (error) {
       console.log(error);
-      message.error("Failed to block/unblock member");
+      message.error(getErrorMessage(error, "सदस्य block/unblock नहीं हो सका"));
+      setIsBlocking(false);
     }
   };
 
@@ -266,7 +293,7 @@ function MemberDetailsView({isModalVisible, handleCloseModal, showDeleteConfirm,
             : "Block Member"}
         </Button>
       ]}
-      width={1200}
+      width="min(1200px, 100vw)"
       className="rounded-lg"
     >
       {selectedMember && (
@@ -305,11 +332,33 @@ function MemberDetailsView({isModalVisible, handleCloseModal, showDeleteConfirm,
                     <Descriptions.Item label="Phone">{selectedMember.phone}</Descriptions.Item>
                     <Descriptions.Item label="Alternative Phone">{selectedMember.phoneAlt || '-'}</Descriptions.Item>
                     <Descriptions.Item label="Aadhaar Number">{selectedMember.aadhaarNo || '-'}</Descriptions.Item>
-                    <Descriptions.Item label="Guardian Aadhaar">{selectedMember.guardianAadharNo || '-'}</Descriptions.Item>
+                    <Descriptions.Item label="Guardian Aadhaar">{(selectedMember.guardianAadhaarNo || selectedMember.guardianAadharNo) || '-'}</Descriptions.Item>
                     <Descriptions.Item label="Password">{selectedMember.password || '-'}</Descriptions.Item>
                   </Descriptions>
                 </div>
               </div>
+            </Card>
+
+            {/* Account / Closing Status */}
+            <Card className="rounded-lg mb-4" title="Account / Closing Status" size="small">
+              <Descriptions layout="vertical" bordered column={{ xs: 1, sm: 2, md: 4 }} size='small'>
+                <Descriptions.Item label="Member Status">
+                  {selectedMember.status === 'blocked' || selectedMember.isBlocked ? (
+                    <Tag color="red">Blocked</Tag>
+                  ) : selectedMember.active_flag === false ? (
+                    <Tag color="default">Inactive</Tag>
+                  ) : (
+                    <Tag color="green">{selectedMember.status === 'accepted' ? 'Active' : (selectedMember.status || 'Active')}</Tag>
+                  )}
+                </Descriptions.Item>
+                <Descriptions.Item label="Closing Status">
+                  {selectedMember.marriage_flag ? <Tag color="purple">Closed</Tag> : <Tag color="blue">Open</Tag>}
+                </Descriptions.Item>
+                <Descriptions.Item label="Closing Date">
+                  {selectedMember.marriage_flag ? (selectedMember.marriage_date || selectedMember.closing_date || '-') : '-'}
+                </Descriptions.Item>
+                <Descriptions.Item label="Registration Date">{selectedMember.dateJoin || '-'}</Descriptions.Item>
+              </Descriptions>
             </Card>
 
             {/* Payment Information Card */}
@@ -474,6 +523,15 @@ function MemberDetailsView({isModalVisible, handleCloseModal, showDeleteConfirm,
             </div>
           </TabPane>
           
+          <TabPane tab="किस्तें (Installments)" key="6">
+            <MemberInstallments
+              uid={user?.uid}
+              programId={programId}
+              member={selectedMember}
+              enabled={!!isModalVisible}
+            />
+          </TabPane>
+
           <TabPane tab="Transactions" key="4">
             <div className="mb-4">
               <div className="flex justify-between items-center mb-3">
@@ -484,6 +542,15 @@ function MemberDetailsView({isModalVisible, handleCloseModal, showDeleteConfirm,
                 </div>
               </div>
               
+              {transactionsError && (
+                <Alert
+                  className="mb-3"
+                  type="error"
+                  showIcon
+                  message={transactionsError}
+                  action={<Button size="small" onClick={fetchMemberTransactions}>पुनः प्रयास</Button>}
+                />
+              )}
               <Table
                 columns={columns}
                 dataSource={memberTransactions}
@@ -561,7 +628,7 @@ function MemberDetailsView({isModalVisible, handleCloseModal, showDeleteConfirm,
                       <div>🔢 Application Number: <strong>{selectedMember.applicationNumber || '-'}</strong></div>
                       <div>🆔 Registration Number: <strong>{selectedMember.registrationNumber}</strong></div>
                       <div>👤 Aadhaar: {selectedMember.aadhaarNo ? '✓ Verified' : '✗ Not provided'}</div>
-                      <div>👥 Guardian Aadhaar: {selectedMember.guardianAadharNo ? '✓ Provided' : '✗ Not provided'}</div>
+                      <div>👥 Guardian Aadhaar: {(selectedMember.guardianAadhaarNo || selectedMember.guardianAadharNo) ? '✓ Provided' : '✗ Not provided'}</div>
                     </div>
                   </div>
 
@@ -573,7 +640,7 @@ function MemberDetailsView({isModalVisible, handleCloseModal, showDeleteConfirm,
                     <div className="space-y-1">
                       <div>🧑 Name: <strong>{selectedMember.displayName}</strong></div>
                       <div>👨 Father: {selectedMember.fatherName}</div>
-                      <div>🏘️ Village: {selectedMember.village}</div>
+                      <div>🏘️ Village: {selectedMember.village || '-'}</div>
                       <div>📞 Phone: {selectedMember.phone}</div>
                     </div>
                   </div>

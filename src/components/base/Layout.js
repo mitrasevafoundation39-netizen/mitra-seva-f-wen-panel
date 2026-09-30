@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from "@/lib/AuthProvider";
 import TopBar from './TopBar';
@@ -8,7 +8,19 @@ import { db } from '@/lib/firebase';
 import { collection, getDocs, orderBy, query } from 'firebase/firestore';
 import { setAgentList, setgetAgentDataChange, setPrograms, setSelectedProgram } from '@/redux/slices/commonSlice';
 import { useDispatch, useSelector } from 'react-redux';
-import { FiLayers } from 'react-icons/fi';
+import { FiLayers, FiChevronRight, FiChevronsLeft } from 'react-icons/fi';
+import Link from 'next/link';
+
+const PAGE_LABELS = {
+  '': 'Dashboard',
+  members: 'Members',
+  agents: 'Agents',
+  yojna: 'Yojna',
+  closingPayments: 'Closing Payments',
+  transactions: 'Payments',
+  setting: 'Settings',
+  support: 'Support',
+};
 
 // ─── Skeleton loader ────────────────────────────────────────────────────────
 const SkeletonRow = ({ w = 'w-full', h = 'h-4', className = '' }) => (
@@ -158,6 +170,9 @@ export default function CustomDashboardLayout({ children }) {
   const dispatch = useDispatch();
   const agentStatusChanged = useSelector((state) => state.data.getAgentDataChange);
   const memberStatusChanged = useSelector((state) => state.data.setgetMemberDataChange);
+  const selectedProgramId = useSelector((state) => state.data.selectedProgram?.id);
+  const selectedProgramIdRef = useRef(selectedProgramId);
+  selectedProgramIdRef.current = selectedProgramId;
 
   const withoutLayout = ["/auth/login"];
 
@@ -176,7 +191,9 @@ export default function CustomDashboardLayout({ children }) {
       const snap = await getDocs(query(col, orderBy('createdAt', 'desc')));
       const programs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       dispatch(setPrograms(programs));
-      dispatch(setSelectedProgram(programs[0] || null));
+      // जो योजना user ने चुनी है वही बनी रहे (पहले हर बार पहली योजना पर reset होती थी)
+      const keep = programs.find(p => p.id === selectedProgramIdRef.current);
+      dispatch(setSelectedProgram(keep || programs[0] || null));
     } catch (e) { console.error(e); }
   };
 
@@ -184,11 +201,29 @@ export default function CustomDashboardLayout({ children }) {
     if (!loading && !user && !withoutLayout.includes(pathname)) {
       router.replace("/auth/login");
     }
-    if (user) {
-      getProgramData();
-      getAgentData();
-    }
-  }, [user, loading, pathname, agentStatusChanged, memberStatusChanged]);
+  }, [user, loading, pathname]);
+
+  /* Performance: पहले हर page बदलने (pathname) पर programs + agents दोबारा
+     पढ़े जाते थे। अब सिर्फ़ login पर, और जब data सच में बदले (flag true हो)। */
+  const uid = user?.uid;
+  useEffect(() => {
+    if (!uid) return;
+    getProgramData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uid]);
+  useEffect(() => {
+    if (uid && memberStatusChanged) getProgramData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [memberStatusChanged]);
+  useEffect(() => {
+    if (!uid) return;
+    getAgentData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uid]);
+  useEffect(() => {
+    if (uid && agentStatusChanged) getAgentData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agentStatusChanged]);
 
   // Close on outside click
   useEffect(() => {
@@ -207,6 +242,9 @@ export default function CustomDashboardLayout({ children }) {
   // Close mobile sidebar on route change
   useEffect(() => { setMobileSidebarOpen(false); }, [pathname]);
 
+  const lastSegment = pathname.split('/').filter(Boolean).pop() || '';
+  const pageLabel = PAGE_LABELS[lastSegment] ?? (lastSegment.charAt(0).toUpperCase() + lastSegment.slice(1));
+
   if (loading) return <LoadingScreen />;
   if (withoutLayout.includes(pathname)) return children;
   if (!user) return null;
@@ -220,7 +258,7 @@ export default function CustomDashboardLayout({ children }) {
           display: flex;
           height: 100vh;
           overflow: hidden;
-          background: #f1f5f9;
+          background: #f5f7fb;
           font-family: 'Outfit', sans-serif;
         }
 
@@ -300,7 +338,23 @@ export default function CustomDashboardLayout({ children }) {
         .page-content {
           flex: 1;
           overflow-y: auto;
-          padding: 20px;
+          padding: 16px 24px 24px;
+        }
+        .page-crumbs {
+          display: flex; align-items: center; gap: 10px;
+          font-size: 14px; color: #64748b; margin: 2px 0 14px;
+        }
+        .page-crumbs a { color: #64748b; }
+        .page-crumbs a:hover { color: #2563eb; }
+        .page-crumbs .crumb-current { color: #0f172a; font-weight: 700; }
+        .crumb-collapse {
+          width: 28px; height: 28px; border-radius: 8px;
+          display: flex; align-items: center; justify-content: center; color: #64748b;
+        }
+        .crumb-collapse:hover { background: #e9eef6; color: #0f172a; }
+        @media (max-width: 768px) { .crumb-collapse { display: none !important; } }
+        .page-card.page-card-bare {
+          background: transparent; border: 0; box-shadow: none; padding: 0; min-height: 0;
         }
         @media (max-width: 640px) {
           .page-content { padding: 12px; }
@@ -328,7 +382,7 @@ export default function CustomDashboardLayout({ children }) {
       <div className="layout-root">
         {/* Desktop Sidebar */}
         <div className="desktop-sidebar">
-          <SideBar collapsed={sidebarCollapsed} />
+          <SideBar collapsed={sidebarCollapsed} onToggle={() => setSidebarCollapsed(p => !p)} />
         </div>
 
         {/* Mobile Sidebar Drawer */}
@@ -372,7 +426,20 @@ export default function CustomDashboardLayout({ children }) {
             }}
           />
           <main className="page-content">
-            <div className="page-card">
+            <nav className="page-crumbs" aria-label="Breadcrumb">
+              <button
+                type="button"
+                className="crumb-collapse hidden md:flex"
+                onClick={() => setSidebarCollapsed(p => !p)}
+                aria-label="Toggle sidebar"
+              >
+                <FiChevronsLeft size={16} style={{ transform: sidebarCollapsed ? 'rotate(180deg)' : 'none' }} />
+              </button>
+              <Link href="/">Home</Link>
+              <FiChevronRight size={14} className="text-slate-400" />
+              <span className="crumb-current">{pageLabel}</span>
+            </nav>
+            <div className={`page-card ${pathname === '/' ? 'page-card-bare' : ''}`}>
               {children}
             </div>
           </main>

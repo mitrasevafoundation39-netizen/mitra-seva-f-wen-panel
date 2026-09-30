@@ -485,7 +485,7 @@ export async function toggleMemberBlockStatus(
       updatedAt: new Date(),
     });
     if(message){
-      message?.success("Member Blocked Successfully")
+      message?.success(newStatus === "blocked" ? "Member Blocked Successfully" : "Member Unblocked Successfully")
     }
 
     return {

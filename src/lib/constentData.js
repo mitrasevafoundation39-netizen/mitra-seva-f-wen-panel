@@ -1,7 +1,14 @@
-import certificateImg from "@/app/api/helperfile/Images/CertificateImg";
-import headerImg from "@/app/api/helperfile/Images/headerImg";
-import logo from "@/app/api/helperfile/Images/logo";
-import semkariLogo from "@/app/api/helperfile/Images/semkariLogo";
+/* Performance: पहले यहाँ ~3.7 MB की base64 images import होती थीं, जो login
+   समेत हर page के JavaScript में जाती थीं (हर page धीमा खुलता था)।
+   अब वही images public/trust/ में PNG files हैं और सिर्फ़ PDF बनाते समय
+   browser उन्हें लोड करता है (फिर cache में रहती हैं)।
+   Server पर (API route) PDF के लिए base64 सीधे helperfile/Images से import करें। */
+const assetUrl = (path) =>
+  (typeof window !== 'undefined' && window.location ? window.location.origin : '') + path;
+
+const certificateImg = assetUrl('/trust/certificateFrame.png');
+const headerImg = assetUrl('/trust/headerImg.png');
+const logo = assetUrl('/trust/logo.png');
 
 export const TrsutData={
     name:"मित्र सर्व समाज सेवा फाउंडेशन",

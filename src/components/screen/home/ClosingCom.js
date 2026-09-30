@@ -22,11 +22,16 @@ import ClosingPendingPayment from './ClosingMember/ClosingPendingPayment';
 import AllClosingPendingPayment from './ClosingMember/AllClosingPendingPayment';
 import ClosingFormPdfDraver from './ClosingMember/ClosingFormPdfDraver';
 import {
-  collection, getDocs, doc, updateDoc, arrayUnion, arrayRemove, getDoc, addDoc
+  collection, getDocs, doc, updateDoc, arrayUnion, arrayRemove, getDoc, addDoc,
+  query as fsQuery, where as fsWhere, getCountFromServer
 } from 'firebase/firestore';
+import { Popover } from 'antd';
+import { FiSearch, FiFilter } from 'react-icons/fi';
 import ClosingBannerImageDrawer from './ClosingMember/ClosingBannerImageDrawer';
 import EditPdfDataForm from './ClosingMember/EditPdfDataForm';
 import { getAuth } from 'firebase/auth';
+import { revertClosing } from '@/lib/services/closingApi';
+import { updateCounts } from '@/lib/helper';
 import {
   FiRefreshCw, FiCreditCard, FiUsers, FiCheckCircle,
   FiEye, FiEdit2, FiFileText, FiDollarSign, FiRotateCcw,
@@ -79,6 +84,37 @@ const ModalSection = ({ icon: Icon, title, children }) => (
   </div>
 );
 
+// ─── Pay status (जमा / कुल) — 2 छोटी count queries, documents नहीं पढ़े जाते ──
+const payStatusCache = new Map();
+const PayStatusCell = ({ uid, programId, closingId, onOpen }) => {
+  const key = `${programId}/${closingId}`;
+  const [st, setSt] = useState(payStatusCache.get(key) || null);
+  useEffect(() => {
+    if (!uid || !programId || !closingId || payStatusCache.has(key)) return;
+    let alive = true;
+    const col = collection(db, `users/${uid}/programs/${programId}/payment_pending`);
+    Promise.all([
+      getCountFromServer(fsQuery(col, fsWhere('closingMemberId', '==', closingId), fsWhere('delete_flag', '==', false))),
+      getCountFromServer(fsQuery(col, fsWhere('closingMemberId', '==', closingId), fsWhere('status', '==', 'paid'))),
+    ]).then(([a, b]) => {
+      const v = { total: a.data().count, paid: b.data().count };
+      payStatusCache.set(key, v);
+      if (alive) setSt(v);
+    }).catch(() => alive && setSt({ error: true }));
+    return () => { alive = false; };
+  }, [uid, programId, closingId, key]);
+
+  if (!st) return <span className="pay-skel" />;
+  if (st.error) return <button type="button" className="pay-link" onClick={onOpen}>देखें</button>;
+  const pct = st.total ? Math.round((st.paid / st.total) * 100) : 0;
+  return (
+    <button type="button" className="pay-cell" onClick={onOpen} title="Pay Status देखें">
+      <span className="pay-text"><b>{st.paid}</b>/{st.total} जमा</span>
+      <span className="pay-bar"><span style={{ width: `${pct}%`, background: pct === 100 ? '#16a34a' : '#3b82f6' }} /></span>
+    </button>
+  );
+};
+
 // ─── Main Component ───────────────────────────────────────────────────────────
 const ClosingCom = ({ user, selectedProgram }) => {
   const [allMembersData, setAllMembersData] = useState([]);
@@ -104,6 +140,9 @@ const ClosingCom = ({ user, selectedProgram }) => {
   const [groupModalVisible, setGroupModalVisible] = useState(false);
   const [changingGroup, setChangingGroup] = useState(false);
   const [revertingId, setRevertingId] = useState(null);
+  const [searchText, setSearchText] = useState('');
+  const [groupFilter, setGroupFilter] = useState(null);
+  const [filterOpen, setFilterOpen] = useState(false);
 
   // ── Fetch ──────────────────────────────────────────────────────────────────
   const fetchClosingGroups = async () => {
@@ -318,7 +357,8 @@ const ClosingCom = ({ user, selectedProgram }) => {
       icon: <ExclamationCircleOutlined style={{ color: '#ef4444' }} />,
       content: (
         <div style={{ fontFamily: 'Outfit, sans-serif', padding: '4px 0' }}>
-          <p>This will <strong>delete all payment entries</strong> for <strong>{record.displayName}</strong> and reset the member to <em>accepted</em> status.</p>
+          <p>This will <strong>delete all unpaid (pending) payment entries</strong> for <strong>{record.displayName}</strong> and reset the member to <em>accepted</em> status.</p>
+          <p style={{ marginTop: 6, fontSize: 12 }}>जमा (paid) और आंशिक (partial) entries सुरक्षित रखी जाएँगी — पैसे का रिकॉर्ड नहीं मिटेगा।</p>
           <p style={{ marginTop: 8, color: '#ef4444', fontSize: 12 }}>⚠️ This action cannot be undone.</p>
         </div>
       ),
@@ -332,16 +372,20 @@ const ClosingCom = ({ user, selectedProgram }) => {
   const doRevert = async (record) => {
     try {
       setRevertingId(record.id);
-      const auth = getAuth();
-      const token = await auth.currentUser.getIdToken();
-      const res = await fetch(process.env.NEXT_PUBLIC_REVERT_CLOSING_MEMBERS_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ userId: user.uid, programId: selectedProgram?.id, memberId: record.id }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || "Failed to revert");
-      message.success(data.message || "Reverted successfully!");
+      /* पहले Cloud Function (revertClosingMember) — वह जमा entries और इस सदस्य
+         की अपनी भरी हुई किस्तें भी मिटा देता था। अब /api/closing/revert:
+         टुकड़ों में, और सिर्फ़ बाकी (pending) entries हटती हैं। */
+      const r = await revertClosing({ programId: selectedProgram?.id, memberId: record.id });
+      // closing पर सदस्य-गिनती घटाई गई थी — revert पर वापस बढ़ाएँ
+      try {
+        await updateCounts(user.uid, selectedProgram?.id, record.agentId || null, 1);
+      } catch (countErr) {
+        console.warn('count update failed', countErr);
+      }
+      message.success(
+        `Closing वापस लिया गया — ${r.deleted} बाकी entries हटाई गईं` +
+        (r.keptPaid ? `, ${r.keptPaid} जमा entries सुरक्षित रखी गईं` : '')
+      );
       getClosingData();
     } catch (e) {
       message.error(e.message || "Failed to revert");
@@ -364,7 +408,23 @@ const ClosingCom = ({ user, selectedProgram }) => {
   };
 
   // ── Table columns ──────────────────────────────────────────────────────────
+  const groupOptions = Array.from(new Set(allMembersData.map((m) => m.closingGroupName).filter(Boolean)));
+  const visibleData = allMembersData.filter((m) => {
+    if (groupFilter === '__none__' && m.closingGroupName) return false;
+    if (groupFilter && groupFilter !== '__none__' && m.closingGroupName !== groupFilter) return false;
+    const q = searchText.trim().toLowerCase();
+    if (!q) return true;
+    return [m.displayName, m.fatherName, m.registrationNumber, m.closingGroupName, m.phone, m.village]
+      .some((v) => String(v || '').toLowerCase().includes(q));
+  });
+
   const columns = [
+    {
+      title: '#',
+      key: 'sr',
+      width: 56,
+      render: (_, __, i) => <span className="sr-no">{i + 1}</span>,
+    },
     {
       title: 'Member',
       dataIndex: 'displayName',
@@ -407,6 +467,19 @@ const ClosingCom = ({ user, selectedProgram }) => {
         : <span className="na-text">No Group</span>,
     },
     {
+      title: 'Pay Status',
+      key: 'payStatus',
+      width: 150,
+      render: (_, record) => (
+        <PayStatusCell
+          uid={user?.uid}
+          programId={selectedProgram?.id}
+          closingId={record.id}
+          onOpen={() => { setSelectedRecord(record); setIsDrawerOpen(true); }}
+        />
+      ),
+    },
+    {
       title: 'Actions',
       key: 'actions',
       fixed: 'right',
@@ -434,36 +507,59 @@ const ClosingCom = ({ user, selectedProgram }) => {
         /* Table header */
         .table-header {
           display: flex; align-items: center; justify-content: space-between;
-          padding: 20px 24px 16px;
-          border-bottom: 1px solid #f1f5f9;
-          flex-wrap: wrap; gap: 12px;
+          padding: 22px 24px 18px;
+          flex-wrap: wrap; gap: 14px;
+        }
+        .closing-root .ant-table-wrapper { margin: 0 20px 20px; border: 1px solid #eef1f6; border-radius: 14px; overflow: hidden; }
+        .hdr-search {
+          display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 12px;
+          border: 1px solid #e6eaf1; border-radius: 10px; color: #64748b; background: #fff; width: 250px; max-width: 100%;
+        }
+        .hdr-search input { border: 0; outline: 0; flex: 1; font-size: 13px; color: #0f172a; background: transparent; min-width: 0; }
+        .hdr-btn-on { border-color: #93c5fd !important; color: #1d4ed8 !important; background: #eff6ff !important; }
+        .sr-no { font-size: 12.5px; color: #64748b; font-weight: 600; }
+        .pay-cell { display: flex; flex-direction: column; gap: 5px; min-width: 110px; text-align: left; }
+        .pay-text { font-size: 12px; color: #475569; }
+        .pay-text b { color: #0f172a; }
+        .pay-bar { height: 5px; background: #eef2f7; border-radius: 99px; overflow: hidden; }
+        .pay-bar > span { display: block; height: 100%; border-radius: 99px; }
+        .pay-skel { display: inline-block; width: 90px; height: 12px; border-radius: 6px; background: #eef2f7; }
+        .pay-link { font-size: 12px; color: #2563eb; font-weight: 600; }
+        .empty-illus {
+          position: relative; width: 72px; height: 72px; margin: 0 auto 12px; border-radius: 18px;
+          background: #eef4ff; color: #93b4f5; display: flex; align-items: center; justify-content: center;
+        }
+        .empty-check {
+          position: absolute; right: -8px; bottom: -6px; width: 30px; height: 30px; border-radius: 50%;
+          background: #16a34a; color: #fff; display: flex; align-items: center; justify-content: center;
+          border: 3px solid #fff;
         }
         .table-title {
           display: flex; align-items: center; gap: 10px;
         }
         .table-title-icon {
-          width: 36px; height: 36px;
-          border-radius: 10px;
+          width: 52px; height: 52px;
+          border-radius: 15px;
           background: linear-gradient(135deg, #10b981, #059669);
           display: flex; align-items: center; justify-content: center;
           color: #fff;
           box-shadow: 0 3px 8px rgba(16,185,129,0.3);
         }
         .table-title-text {
-          font-size: 16px; font-weight: 800; color: #0f172a;
+          font-size: 19px; font-weight: 700; color: #0f172a;
           letter-spacing: -0.02em;
         }
         .table-title-count {
-          font-size: 11px; font-weight: 600; color: #94a3b8;
-          margin-top: 1px;
+          font-size: 13px; font-weight: 400; color: #64748b;
+          margin-top: 2px;
         }
         .header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
         
         /* Buttons */
         .hdr-btn {
-          display: inline-flex; align-items: center; gap: 6px;
-          padding: 7px 14px; border-radius: 9px;
-          font-size: 12.5px; font-weight: 600;
+          display: inline-flex; align-items: center; gap: 8px;
+          height: 42px; padding: 0 16px; border-radius: 10px;
+          font-size: 13.5px; font-weight: 600;
           border: 1px solid #e2e8f0;
           background: #fff; color: #475569;
           cursor: pointer; transition: all 0.15s;
@@ -688,19 +784,56 @@ const ClosingCom = ({ user, selectedProgram }) => {
         <div className="table-header">
           <div className="table-title">
             <div className="table-title-icon">
-              <FiCheckCircle size={17} />
+              <FiCheckCircle size={24} />
             </div>
             <div>
               <p className="table-title-text">Closed Cases</p>
-              <p className="table-title-count">{allMembersData.length} total records</p>
+              <p className="table-title-count">
+                List of all closed and accepted cases{allMembersData.length ? ` · ${allMembersData.length} records` : ''}
+              </p>
             </div>
           </div>
           <div className="header-actions">
-            <button className="hdr-btn" onClick={() => setIsOpenDrawer(true)}>
-              <FiUsers size={13} /> Pay Status
+            <label className="hdr-search">
+              <FiSearch size={16} />
+              <input
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                placeholder="Search member, reg no, group..."
+                aria-label="Search closed cases"
+              />
+            </label>
+            <Popover
+              trigger="click"
+              open={filterOpen}
+              onOpenChange={setFilterOpen}
+              placement="bottomRight"
+              content={
+                <div style={{ width: 220, fontFamily: 'Outfit, sans-serif' }}>
+                  <p style={{ fontSize: 12, fontWeight: 700, color: '#64748b', marginBottom: 6 }}>GROUP</p>
+                  <Select
+                    allowClear
+                    placeholder="सभी groups"
+                    style={{ width: '100%' }}
+                    value={groupFilter || undefined}
+                    onChange={(v) => setGroupFilter(v || null)}
+                    options={[
+                      { value: '__none__', label: 'No Group' },
+                      ...groupOptions.map((g) => ({ value: g, label: g })),
+                    ]}
+                  />
+                </div>
+              }
+            >
+              <button className={`hdr-btn ${groupFilter ? 'hdr-btn-on' : ''}`} type="button">
+                <FiFilter size={15} /> Filter{groupFilter ? ' (1)' : ''}
+              </button>
+            </Popover>
+            <button className="hdr-btn" onClick={() => setIsOpenDrawer(true)} type="button">
+              <FiUsers size={15} /> Pay Status
             </button>
-            <button className="hdr-btn hdr-btn-primary" onClick={getClosingData}>
-              <FiRefreshCw size={13} /> Refresh
+            <button className="hdr-btn hdr-btn-primary" onClick={getClosingData} type="button">
+              <FiRefreshCw size={15} /> Refresh
             </button>
           </div>
         </div>
@@ -708,15 +841,19 @@ const ClosingCom = ({ user, selectedProgram }) => {
         {/* Table */}
         <Table
           columns={columns}
-          dataSource={allMembersData}
+          dataSource={visibleData}
           rowKey="id"
           pagination={{ pageSize: 8, showTotal: (t) => `${t} records`, showSizeChanger: false }}
           scroll={{ x: 860 }}
           loading={isLoading}
           locale={{ emptyText: (
-            <div style={{ padding: '40px 0', fontFamily: 'Outfit, sans-serif', color: '#94a3b8' }}>
-              <FiCheckCircle size={36} style={{ opacity: 0.3, display: 'block', margin: '0 auto 12px' }} />
-              <p style={{ fontWeight: 600 }}>No closed cases found</p>
+            <div style={{ padding: '36px 0', fontFamily: 'Outfit, sans-serif', color: '#64748b' }}>
+              <div className="empty-illus">
+                <FiFileText size={40} />
+                <span className="empty-check"><FiCheckCircle size={18} /></span>
+              </div>
+              <p style={{ fontWeight: 600, color: '#1e293b', fontSize: 15 }}>No closed cases found</p>
+              <p style={{ fontSize: 12.5, marginTop: 2 }}>There are no closed and accepted cases yet.</p>
             </div>
           )}}
         />

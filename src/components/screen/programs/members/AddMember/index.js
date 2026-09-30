@@ -1,5 +1,7 @@
 "use client";
 
+import RelationSelect from '@/components/common/RelationSelect';
+import { syncMemberIntoClosings } from '@/lib/services/closingApi';
 import React, { useState, useEffect } from 'react';
 import { Button, Drawer, Select, Form, Input, DatePicker, Upload, Card, Row, Col, Divider, Space, Typography, App, Spin, Checkbox, Modal } from 'antd';
 import {
@@ -37,6 +39,12 @@ const AddMember = () => {
   const programList = useSelector((state) => state.data.programList || []);
   const agentsList = useSelector((state) => state.data.agentsList || []);
   const [open, setOpen] = useState(false);
+  // Dashboard के Quick Actions से खोलने के लिए
+  useEffect(() => {
+    const openDrawer = () => setOpen(true);
+    window.addEventListener('mssf:open-add-member', openDrawer);
+    return () => window.removeEventListener('mssf:open-add-member', openDrawer);
+  }, []);
   const [form] = Form.useForm();
   const [selectedProgram, setSelectedProgram] = useState(null);
   const [addedBy, setAddedBy] = useState('admin');
@@ -495,7 +503,19 @@ const AddMember = () => {
   };
 
   // Form submission
+  // Duplicate submission रोकना — double-click पर दो बार save न हो
+  const submittingRef = React.useRef(false);
   const onFinish = async (values) => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    try {
+      await onFinishInner(values);
+    } finally {
+      submittingRef.current = false;
+    }
+  };
+
+  const onFinishInner = async (values) => {
     setLoading(true);
     
     const aadhaarNo = values.aadhaarNo;
@@ -659,7 +679,7 @@ const AddMember = () => {
         guardianAadhaarNo: values.guardianAadhaarNo || '',
         gender: values?.gender,
         guardianRelation: values.guardianRelation,
-        jati: values.jati,
+        jati: values.jati || '',
         gotra: values.gotra || '',
         phone: values.phone,
         phoneAlt: values.phoneAlt || '',
@@ -667,7 +687,7 @@ const AddMember = () => {
         applicationNumber: applicationNumber,
         bobDate: values.bobDate.format('DD-MM-YYYY'),
         currentAddress: values.currentAddress,
-        village: values.village,
+        village: values.village || '',
         state: values.state,
         district: values.district,
         pinCode: values.pinCode,
@@ -722,6 +742,17 @@ joinFeesRemainingAmount: values?.joinFeesPaymentType === 'custom' && values?.cus
         memberData,
         agentIdToUpdate
       );
+      if (memberData.status === 'accepted' && result?.id) {
+        /* पहले onNewMemberAcceptedSync (Cloud Function) यह करता था — अब API से:
+           नए accepted सदस्य को खुली (आगे की तारीख़ वाली) closings में जोड़ना। */
+        try {
+          const sync = await syncMemberIntoClosings(values.program, result.id);
+          if (sync?.created) message.info(`${sync.created} खुली closings में यह सदस्य जोड़ा गया`);
+        } catch (syncErr) {
+          console.error('closing sync failed', syncErr);
+          message.warning('सदस्य सेव हो गया, पर खुली closings में नहीं जुड़ पाया — ' + (syncErr?.message || ''));
+        }
+      }
 
 //       try {
 //   await createMemberAccount({
@@ -753,7 +784,7 @@ joinFeesRemainingAmount: values?.joinFeesPaymentType === 'custom' && values?.cus
           'नया सदस्य जोड़ दिया गया',
           `${values.displayName} को नया सदस्य बना दिया गया है।
 मोबाइल: ${values.phone}
-गाँव: ${values.village}
+गाँव: ${values.village || '-'}
 योजना: ${selectedProgram?.name}`
         );
       }
@@ -783,7 +814,7 @@ joinFeesRemainingAmount: values?.joinFeesPaymentType === 'custom' && values?.cus
         type="primary"
         icon={<PlusOutlined />}
         size="medium"
-        className='!bg-green-700'
+        className='tb-action-btn tb-action-green'
       >
        ADD MEMBER
       </Button>
@@ -994,8 +1025,7 @@ joinFeesRemainingAmount: values?.joinFeesPaymentType === 'custom' && values?.cus
                   <Col span={8}>
                     <Form.Item
                       name="jati"
-                      label="जाति (Jati)"
-                      rules={[{ required: true, message: 'आवश्यक' }]}
+                      label="जाति (Jati) (वैकल्पिक)"
                     >
                       <Input placeholder="जाति" />
                     </Form.Item>
@@ -1027,7 +1057,7 @@ joinFeesRemainingAmount: values?.joinFeesPaymentType === 'custom' && values?.cus
                         label="वारि से संबंध"
                         rules={[{ required: true, message: 'आवश्यक' }]}
                       >
-                        <Input placeholder="उदाहरण: पिता, माता" />
+                        <RelationSelect />
                       </Form.Item>
 
                       <Form.Item
@@ -1227,9 +1257,8 @@ joinFeesRemainingAmount: values?.joinFeesPaymentType === 'custom' && values?.cus
                   <Col span={8}>
                     <Form.Item
                       name="village"
-                      label="गाँव"
+                      label="गाँव (वैकल्पिक)"
                       rules={[
-                        { required: true, message: 'आवश्यक' },
                         { pattern: /^[a-zA-Z\s\u0900-\u097F]{2,50}$/, message: 'केवल अक्षर (2-50 अक्षर)' }
                       ]}
                     >

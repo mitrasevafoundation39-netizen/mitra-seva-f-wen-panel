@@ -59,6 +59,14 @@ const AddAgent = () => {
     getNextAgentCode();
   };
 
+  // Dashboard के Quick Actions से खोलने के लिए
+  useEffect(() => {
+    const open = () => showAgentDrawer();
+    window.addEventListener('mssf:open-add-agent', open);
+    return () => window.removeEventListener('mssf:open-add-agent', open);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }); // हर render पर नया handler — ताकि ताज़ा state (user, program) मिले
+
   const closeAgentDrawer = () => {
     setIsAgentDrawerVisible(false);
     form.resetFields();
@@ -424,7 +432,7 @@ The Team
         size="medium"
         icon={<UserAddOutlined />}
         onClick={showAgentDrawer}
-        className="shadow-md hover:shadow-lg transition-all duration-300 !bg-amber-900"
+        className="tb-action-btn tb-action-orange"
       >
         ADD AGENT
       </Button>

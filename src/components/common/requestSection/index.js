@@ -13,6 +13,7 @@ import { setgetMemberDataChange } from '@/redux/slices/commonSlice';
 import { db } from '@/lib/firebase';
 import { doc, getDoc } from 'firebase/firestore';
 import { createMemberAccount, generateMemberPassword } from '@/lib/commonFun';
+import { syncMemberIntoClosings } from '@/lib/services/closingApi';
 
 const { Search, TextArea } = Input;
 const { Option } = Select;
@@ -144,6 +145,18 @@ const RequestSection = () => {
     };
   }, [requests]);
 
+  // Sidebar के "Requests" item के लिए: count भेजना और वहाँ से drawer खोलना
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    window.__mssfRequestCount = pendingCount;
+    window.dispatchEvent(new CustomEvent('mssf:requests-count', { detail: pendingCount }));
+  }, [pendingCount]);
+  useEffect(() => {
+    const open = () => setIsDrawerOpen(true);
+    window.addEventListener('mssf:open-requests', open);
+    return () => window.removeEventListener('mssf:open-requests', open);
+  }, []);
+
   // Handle Accept Member - Show Modal
 const showAcceptModal = (member) => {
   setCurrentMember(member);
@@ -228,6 +241,16 @@ const showAcceptModal = (member) => {
         memberData,
         currentMember.addedBy === 'agent' ? currentMember.agentId : null
       );
+
+      /* पहले onNewMemberAcceptedSync (Cloud Function) यह करता था — अब API से:
+         नए accepted सदस्य को खुली (आगे की तारीख़ वाली) closings में जोड़ना। */
+      try {
+        const sync = await syncMemberIntoClosings(currentMember.programId, currentMember.id);
+        if (sync?.created) message.info(`${sync.created} खुली closings में यह सदस्य जोड़ा गया`);
+      } catch (syncErr) {
+        console.error('closing sync failed', syncErr);
+        message.warning('सदस्य सेव हो गया, पर खुली closings में नहीं जुड़ पाया — ' + (syncErr?.message || ''));
+      }
       
       // try {
       //   await createMemberAccount({
@@ -586,18 +609,19 @@ ${values.joinFeesDone ? `Join Fees: ₹${joinFeesPaidAmount}` : 'Join Fees: Pend
       {/* Request Button with Live Count */}
       <Badge 
         count={pendingCount} 
-        offset={[-5, 5]}
+        offset={[-4, 4]}
         showZero={false}
-        size="large"
+        size="small"
       >
-        <Button
-          icon={<FiBell className="text-lg" />}
+        <button
+          type="button"
           onClick={() => setIsDrawerOpen(true)}
-          className="flex items-center gap-2 bg-white hover:bg-gray-50 border-gray-300 shadow-sm"
-          type="default"
+          className="tb-icon-btn"
+          title="Member Requests"
+          aria-label="Member Requests"
         >
-          <span>REQUESTS</span>
-        </Button>
+          <FiBell size={20} />
+        </button>
       </Badge>
 
       <Drawer

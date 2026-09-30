@@ -282,7 +282,7 @@ const calcAge = (bobDate, referenceDate) => {
 
 // ── Certificate page ──────────────────────────────────────────────────────────
 
-const Certificate = ({ data, selectedProgram }) => {
+const Certificate = ({ data, selectedProgram, images }) => {
   // Priority: applicationNumber → registrationNumber → memberNumber
   // Keep full value including any prefix letters (e.g. "MSH001", "R482939")
   const memberNo = String(
@@ -299,10 +299,10 @@ const Certificate = ({ data, selectedProgram }) => {
     <Page size={{ width: '210mm', height: '148mm' }} style={styles.page}>
 
       {/* ① Full-page certificate frame (contains org header, border, footer note) */}
-      <Image src={TrsutData.frameImg} style={styles.frameImage} />
+      <Image src={images?.frameImg || TrsutData.frameImg} style={styles.frameImage} />
 
       {/* ② Faint watermark logo */}
-      <Image src={TrsutData.logo} style={styles.watermark} />
+      <Image src={images?.logo || TrsutData.logo} style={styles.watermark} />
 
       {/* ③ Dynamic content overlaid on the frame */}
       <View style={styles.contentWrapper}>
@@ -420,7 +420,7 @@ const Certificate = ({ data, selectedProgram }) => {
 
 // ── Document wrapper ──────────────────────────────────────────────────────────
 
-const CertificateComServerSide = ({ data, selectedProgram }) => {
+const CertificateComServerSide = ({ data, selectedProgram, images }) => {
   const membersArray = Array.isArray(data) ? data : [data];
   return (
     <Document>
@@ -429,6 +429,7 @@ const CertificateComServerSide = ({ data, selectedProgram }) => {
           key={member?.id || member?.registrationNumber || index}
           data={member}
           selectedProgram={selectedProgram}
+          images={images}
         />
       ))}
     </Document>

@@ -1,4 +1,5 @@
 "use client";
+import RelationSelect from '@/components/common/RelationSelect';
 import React, { useState, useEffect } from 'react';
 import { Button, Drawer, Select, Form, Input, DatePicker, Upload, Card, Row, Col, Divider, Space, Typography, App, Spin, Checkbox } from 'antd';
 import {
@@ -443,7 +444,19 @@ const handleDateOfBirthChange = (date) => {
   };
 
   // Form submission
+  // Duplicate submission रोकना — double-click पर दो बार save न हो
+  const submittingRef = React.useRef(false);
   const onFinish = async (values) => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    try {
+      await onFinishInner(values);
+    } finally {
+      submittingRef.current = false;
+    }
+  };
+
+  const onFinishInner = async (values) => {
     setLoading(true);
 
     // Application Number duplicate validation
@@ -573,7 +586,7 @@ const handleDateOfBirthChange = (date) => {
         guardianAadhaarNo: values.guardianAadhaarNo || '',
         guardianRelation: values.guardianRelation,
         gender: values.gender,
-        jati: values.jati,
+        jati: values.jati || '',
         gotra: values.gotra || '',
         phone: values.phone,
         phoneAlt: values.phoneAlt || '',
@@ -581,7 +594,7 @@ const handleDateOfBirthChange = (date) => {
         applicationNumber: applicationNumber,
         bobDate: values.bobDate.format('DD-MM-YYYY'),
         currentAddress: values.currentAddress,
-        village: values.village,
+        village: values.village || '',
         state: values.state,
         district: values.district,
         pinCode: values.pinCode,
@@ -783,8 +796,7 @@ const handleDateOfBirthChange = (date) => {
               <Col span={8}>
                 <Form.Item
                   name="jati"
-                  label="जाति (Jati)"
-                  rules={[{ required: true, message: 'आवश्यक' }]}
+                  label="जाति (Jati) (वैकल्पिक)"
                 >
                   <Input placeholder="जाति" />
                 </Form.Item>
@@ -813,7 +825,7 @@ const handleDateOfBirthChange = (date) => {
                     label="वारि से संबंध"
                     rules={[{ required: true, message: 'आवश्यक' }]}
                   >
-                    <Input placeholder="उदाहरण: पिता, माता" />
+                    <RelationSelect />
                   </Form.Item>
 
                   <Form.Item
@@ -1135,9 +1147,8 @@ const handleDateOfBirthChange = (date) => {
               <Col span={8}>
                 <Form.Item
                   name="village"
-                  label="गाँव"
+                  label="गाँव (वैकल्पिक)"
                   rules={[
-                    { required: true, message: 'आवश्यक' },
                     { pattern: /^[a-zA-Z\s\u0900-\u097F]{2,50}$/, message: 'केवल अक्षर (2-50 अक्षर)' }
                   ]}
                 >

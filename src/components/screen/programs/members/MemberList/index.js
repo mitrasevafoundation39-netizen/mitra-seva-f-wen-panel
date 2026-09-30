@@ -4,17 +4,19 @@ import { AgGridReact } from 'ag-grid-react';
 import {
     ClientSideRowModelModule, ModuleRegistry, NumberEditorModule,
     NumberFilterModule, PaginationModule, RowSelectionModule,
-    TextEditorModule, TextFilterModule, ValidationModule, RowStyleModule
+    TextEditorModule, TextFilterModule, ValidationModule, RowStyleModule,
+    QuickFilterModule
 } from 'ag-grid-community';
 import {
     EyeOutlined, EditOutlined, PlusCircleOutlined, FilterOutlined,
-    ClearOutlined, CalendarOutlined, FilePdfOutlined, DownloadOutlined
+    ClearOutlined, CalendarOutlined, FilePdfOutlined, DownloadOutlined,
+    SearchOutlined
 } from '@ant-design/icons';
 import { MdOutlinePendingActions } from 'react-icons/md';
 import { GrCertificate } from 'react-icons/gr';
 import {
     Avatar, Button, Dropdown, Tag, Tooltip, Select,
-    DatePicker, Modal, Badge, Divider, message
+    DatePicker, Modal, Badge, Divider, message, Input
 } from 'antd';
 import { useDispatch, useSelector } from 'react-redux';
 import { getData } from '@/lib/services/firebaseService';
@@ -42,7 +44,8 @@ const { RangePicker } = DatePicker;
 ModuleRegistry.registerModules([
     NumberEditorModule, TextEditorModule, TextFilterModule,
     NumberFilterModule, RowSelectionModule, PaginationModule,
-    ClientSideRowModelModule, ValidationModule, RowStyleModule
+    ClientSideRowModelModule, ValidationModule, RowStyleModule,
+    QuickFilterModule
 ]);
 
 // ── presets ────────────────────────────────────────────────────────────────────
@@ -96,6 +99,17 @@ const MemberList = () => {
     const [allMembersData,       setAllMembersData]       = useState([]);
     const [filteredMembersData,  setFilteredMembersData]  = useState([]);
     const [isLoading,            setIsLoading]            = useState(false);
+    // नाम / reg no / मोबाइल / गाँव से तुरंत खोज (top bar की search भी यहीं आती है)
+    const [quickSearch,          setQuickSearch]          = useState('');
+    useEffect(() => {
+        try {
+            const q = new URLSearchParams(window.location.search).get('q');
+            if (q) setQuickSearch(q);
+        } catch { /* ignore */ }
+        const onSearch = (e) => setQuickSearch(String(e.detail || ''));
+        window.addEventListener('mssf:member-search', onSearch);
+        return () => window.removeEventListener('mssf:member-search', onSearch);
+    }, []);
 
     // selection / sub-modals
     const [selectedMember,       setSelectedMember]       = useState(null);
@@ -559,7 +573,15 @@ const MemberList = () => {
                 </div>
 
                 {/* Right side: count + export */}
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                    <Input
+                        allowClear
+                        prefix={<SearchOutlined className="text-gray-400" />}
+                        placeholder="नाम, Reg No, मोबाइल, गाँव…"
+                        value={quickSearch}
+                        onChange={(e) => setQuickSearch(e.target.value)}
+                        style={{ width: 240, borderRadius: 10 }}
+                    />
                     <Tag color="blue" className="text-sm font-medium h-7 flex items-center m-0">
                         {filteredMembersData.length} members
                     </Tag>
@@ -593,6 +615,7 @@ const MemberList = () => {
                 <AgGridReact
                     ref={gridRef}
                     rowData={filteredMembersData}
+                    quickFilterText={quickSearch}
                     loading={isLoading}
                     defaultColDef={defaultColDef}
                     columnDefs={COL_DEFS}
